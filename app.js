@@ -796,9 +796,16 @@ function renderAuth(err=''){
       ${login?'':'<label>আবার পাসওয়ার্ড<input id="aPass2" type="password" required autocomplete="new-password"></label>'}
       ${err?`<div class="msg err">${esc(err)}</div>`:''}
       <button class="btn primary" type="submit" id="aBtn">${login?'লগইন':'আবেদন জমা দিন'}</button>
+      ${login?'<button type="button" class="btn ghost" id="forgotBtn" style="justify-content:center;border:0;color:var(--brand)">পাসওয়ার্ড ভুলে গেছেন?</button>':''}
       ${login?'':'<div class="center-note" style="font-size:12.5px">আবেদন জমা দিলে অ্যাডমিন অনুমোদন দেওয়ার পর আপনার এলাকার তালিকা দেখতে পারবেন।</div>'}
     </form>`);
   $$('.seg button').forEach(b=>b.onclick=()=>{authMode=b.dataset.m; renderAuth();});
+  const fg=$('#forgotBtn'); if(fg) fg.onclick=async()=>{
+    const raw=$('#aId').value.trim();
+    if(!raw.includes('@')){ renderAuth('পাসওয়ার্ড রিসেট শুধু আসল ইমেইল আইডির জন্য। লগইন আইডি ঘরে আপনার ইমেইল লিখে আবার চাপুন। মোবাইল নম্বর দিয়ে খোলা অ্যাকাউন্টের পাসওয়ার্ড অ্যাডমিন নতুন করে দেবেন।'); return; }
+    try{ await fb.sendPasswordResetEmail(auth,toLoginEmail(raw)); showAuth(`${brand('পাসওয়ার্ড রিসেট')}<div class="msg ok" style="line-height:1.7"><b>${esc(raw)}</b> ঠিকানায় একটা লিংক পাঠানো হয়েছে। Gmail খুলুন (Spam ফোল্ডারেও দেখুন), লিংকে চাপ দিয়ে নতুন পাসওয়ার্ড দিন, তারপর এখানে লগইন করুন।</div><button class="btn primary" style="margin-top:14px" onclick="location.reload()">লগইন পেজে ফিরুন</button>`); }
+    catch(er){ renderAuth(fbErr(er)); }
+  };
   $('#authForm').onsubmit=async e=>{ e.preventDefault(); const btn=$('#aBtn'); btn.disabled=true; btn.innerHTML='<span class="spin"></span>';
     const email=toLoginEmail($('#aId').value), pass=$('#aPass').value;
     try{
