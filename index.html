@@ -37,7 +37,7 @@
     <button class="btn icon" id="themeBtn" title="ডার্ক / লাইট" aria-label="থিম"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
     <div class="user-chip" id="userChip"><b id="userName"></b><span class="role" id="userRole"></span>
       <button class="btn icon ghost" id="logoutBtn" title="লগআউট" aria-label="লগআউট" style="width:30px;height:30px;padding:4px;border:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></svg></button></div>
-    <input type="file" id="fileIn" accept="application/pdf,.pdf" multiple hidden>
+    <input type="file" id="fileIn" accept="application/pdf,.pdf,.zip,application/zip,application/x-zip-compressed" multiple hidden>
     <input type="file" id="bkIn" accept=".json,application/json" hidden>
   </header>
   <aside id="side"></aside>
@@ -47,6 +47,7 @@
 
 <div class="ov" id="ov"><div class="modal" id="modal"></div></div>
 <div class="toast-wrap" id="toasts"></div>
+<div class="shield-msg" id="shieldMsg">🔒 নিরাপত্তার জন্য তালিকা লুকানো হয়েছে।<br><small>অ্যাপে ফিরে এলেই আবার দেখাবে।</small></div>
 <div class="install-bar" id="installBar" hidden><span id="installTxt">অ্যাপটি ফোনে ইনস্টল করুন</span><button class="btn primary" id="installBtn">ইনস্টল</button><button class="btn icon ghost" id="installX" aria-label="বন্ধ">✕</button></div>
 
 <script src="firebase-config.js"></script>

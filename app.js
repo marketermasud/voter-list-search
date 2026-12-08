@@ -167,7 +167,7 @@ function chunkify(recs){ const packed=packRecs(recs); const out=[]; let cur=[], 
   if(cur.length) out.push(JSON.stringify(cur)); return out; }
 
 async function writeArea(h, records, fileName){
-  const legacy=[h.areaCode||'x',h.gender||'x',h.publishDate||'x',h.union||'',h.ward||''].join('|');
+  const legacy=[h.district||'',h.upazila||'',h.union||'',h.ward||'',h.areaCode||'x',h.gender||'x'].join('|');   // একই এলাকা+লিঙ্গ = একই তালিকা, নতুন ফাইল দিলে পুরনোটা বদলে যায়
   const id=hashId(legacy);
   const prev=CAT.areas[id];
   const chunks=chunkify(records);
@@ -189,21 +189,49 @@ async function deleteArea(id){
   b.update(fb.doc(db,'meta','catalog'),{['areas.'+id]:fb.deleteField(),updatedAt:Date.now()});
   await b.commit(); delete CAT.areas[id];
 }
+let JSZipLib=null;
+function loadJSZip(){ if(JSZipLib) return Promise.resolve(JSZipLib); return new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'; sc.onload=()=>res(JSZipLib=window.JSZip); sc.onerror=()=>rej(new Error('ZIP খোলার লাইব্রেরি লোড হয়নি (ইন্টারনেট দেখুন)')); document.head.appendChild(sc); }); }
+async function expandFiles(list){
+  const out=[]; let zips=0;
+  for(const f of list){
+    if(/\.zip$/i.test(f.name)||/zip/.test(f.type)){
+      zips++; const t=toast(f.name,'ZIP খোলা হচ্ছে…','busy');
+      try{ const Z=await loadJSZip(); const z=await Z.loadAsync(await f.arrayBuffer()); let n=0;
+        for(const e of Object.values(z.files)){ if(e.dir||!/\.pdf$/i.test(e.name)||/(^|\/)(__MACOSX|\.)/.test(e.name)) continue;
+          out.push(new File([await e.async('uint8array')], e.name.split('/').pop(), {type:'application/pdf'})); n++; }
+        t.done(`${bn(n)}টি পিডিএফ পাওয়া গেছে`,'ZIP খোলা হয়েছে');
+      }catch(e){ t.fail(e.message||'ZIP খোলা যায়নি'); }
+    } else if(/\.pdf$/i.test(f.name)||f.type==='application/pdf') out.push(f);
+  }
+  return {files:out, zips};
+}
 async function ingest(fileList){
   if(!ME.isAdmin) return;
-  const files=[...fileList].filter(f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf');
-  if(!files.length){toast('পিডিএফ ফাইল দিন','শুধু নির্বাচন কমিশনের ভোটার তালিকার পিডিএফ নেওয়া হয়।','err');return;}
-  let added=0;
-  for(const f of files){
-    const t=toast(f.name,'পড়া হচ্ছে…','busy');
+  const {files,zips}=await expandFiles([...fileList]);
+  if(!files.length){toast('পিডিএফ বা ZIP ফাইল দিন','নির্বাচন কমিশনের ভোটার তালিকার পিডিএফ, অথবা অনেকগুলো পিডিএফসহ একটা ZIP দিন।','err');return;}
+  let added=0, replaced=0; const done=new Set(), unions=new Set(), failed=[];
+  const sum = files.length>1 ? toast(`মোট ${bn(files.length)}টি ফাইল`,'শুরু হচ্ছে…','busy') : null;
+  for(let i=0;i<files.length;i++){
+    const f=files[i];
+    const t= files.length>3 ? null : toast(f.name,'পড়া হচ্ছে…','busy');
     try{
-      const res=await readPdf(f,p=>t.prog(p*.8));
+      const res=await readPdf(f,p=>t&&t.prog(p*.8));
       if(!res.records.length) throw new Error('এই ফাইলে কোনো ভোটারের তথ্য পাওয়া যায়নি (হয়তো স্ক্যান করা ছবি)।');
-      t.sub('সার্ভারে সংরক্ষণ হচ্ছে…');
+      t&&t.sub('সার্ভারে সংরক্ষণ হচ্ছে…');
       const {meta,existed}=await writeArea(res.header,res.records,f.name);
-      added++;
-      t.done(`${bn(meta.count)} জন ভোটার · ${esc(meta.areaName)} (${bn(meta.areaCode)}) · ওয়ার্ড ${bn(meta.ward)}${existed?' · আগের কপি হালনাগাদ হলো':''}`);
-    }catch(e){ console.error(e); t.fail(e.code?fbErr(e):(e.message||'ফাইলটি পড়া যায়নি')); }
+      added++; if(existed) replaced++; done.add(meta.id); unions.add(meta.district+'|'+meta.upazila+'|'+meta.union);
+      t&&t.done(`${bn(meta.count)} জন ভোটার · ${esc(meta.areaName)} (${bn(meta.areaCode)}) · ওয়ার্ড ${bn(meta.ward)}${existed?' · পুরনো তালিকা বদলে নতুনটা বসেছে':''}`);
+    }catch(e){ console.error(e); failed.push(f.name); t&&t.fail(e.code?fbErr(e):(e.message||'ফাইলটি পড়া যায়নি')); }
+    if(sum){ sum.prog((i+1)/files.length); sum.sub(`${bn(i+1)}/${bn(files.length)} · নতুন ${bn(added-replaced)} · হালনাগাদ ${bn(replaced)}${failed.length?` · ব্যর্থ ${bn(failed.length)}`:''}`); }
+  }
+  if(sum) sum.done(`নতুন ${bn(added-replaced)}টি · পুরনোর জায়গায় নতুন ${bn(replaced)}টি${failed.length?` · পড়া যায়নি ${bn(failed.length)}টি: ${esc(failed.slice(0,3).join(', '))}${failed.length>3?'…':''}`:''}`,'আপলোড শেষ');
+  // ZIP দিয়ে পুরো সেট দিলে: একই ইউনিয়নের যে তালিকাগুলো নতুন ZIP-এ নেই, সেগুলো মুছে ফেলার সুযোগ
+  if(zips && added && !failed.length){
+    const missing=Object.values(CAT.areas).filter(m=>unions.has(m.district+'|'+m.upazila+'|'+m.union)&&!done.has(m.id));
+    if(missing.length && confirm(`নতুন ZIP-এ নেই এমন ${missing.length}টি পুরনো তালিকা সার্ভারে আছে (একই ইউনিয়নের):\n\n${missing.slice(0,12).map(m=>'• '+m.areaName+' ('+m.areaCode+') '+m.gender).join('\n')}${missing.length>12?'\n…':''}\n\nএগুলো মুছে ফেলবেন? (না চাপলে থেকে যাবে)`)){
+      for(const m of missing){ try{ await deleteArea(m.id); }catch(e){ console.error(e); } }
+      toast('পুরনো তালিকা মুছে ফেলা হয়েছে',`${bn(missing.length)}টি`,'ok');
+    }
   }
   if(added){ await syncData(); renderSide(); render(); }
 }
@@ -603,7 +631,7 @@ function filesTab(){
   const tot=all.reduce((a,m)=>a+(m.count||0),0);
   return `<div class="panel"><h3>পিডিএফ আপলোড (শুধু অ্যাডমিন)</h3><p class="muted">পিডিএফ আপনার ব্রাউজারেই পড়া হয়; সার্ভারে শুধু ভোটারের তথ্য যায়, পিডিএফ ফাইল নয় — তাই কোনো ইউজার পিডিএফ পাবে না।</p>
      <div class="drop" id="drop" style="max-width:none;padding:24px;text-align:center"><div class="big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 20h16"/></svg></div>
-     <div style="font-weight:700;margin-bottom:10px">পিডিএফ এখানে টেনে ছাড়ুন বা বেছে নিন</div><button class="btn primary" id="pickPdf">ফাইল বেছে নিন</button></div></div>
+     <div style="font-weight:700;margin-bottom:4px">পিডিএফ বা ZIP এখানে টেনে ছাড়ুন বা বেছে নিন</div><div class="hint" style="margin-bottom:10px">অনেকগুলো পিডিএফ একটা ZIP করে দিলে সব একসাথে উঠবে। একই এলাকার নতুন তালিকা দিলে পুরনোটা নিজে থেকেই বদলে যাবে।</div><button class="btn primary" id="pickPdf">পিডিএফ / ZIP বেছে নিন</button></div></div>
    <div class="panel"><h3>পুরনো অফলাইন অ্যাপ থেকে তথ্য আনুন</h3><p class="muted">পুরনো "Voter List Search.html" এ ☰ বাটন → "ব্যাকআপ ডাউনলোড" করে যে JSON ফাইল পাবেন, সেটা এখানে দিলে সব তালিকা একবারে সার্ভারে উঠে যাবে — আবার পিডিএফ দিতে হবে না।</p>
      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="bkImport">ব্যাকআপ (JSON) থেকে আপলোড</button><button class="btn" id="bkExport">সব তথ্যের ব্যাকআপ ডাউনলোড</button><button class="btn" id="reSync">সার্ভার থেকে আবার লোড</button></div></div>
    <div class="sec-h"><h3>সার্ভারে থাকা তালিকা</h3><span class="muted">${bn(all.length)}টি · ${bn(tot.toLocaleString('en-IN'))} জন</span></div>
@@ -622,8 +650,9 @@ function usersTab(){
   const list=[...USERS].sort((a,b)=>(ord[a.status]??3)-(ord[b.status]??3)||String(a.name).localeCompare(String(b.name),'bn'));
   return `<div class="panel" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><h3>ইউজার ও অনুমোদন</h3><p class="muted" style="margin:0">ইউজার নিজে নিবন্ধন করলে এখানে "অপেক্ষমাণ" দেখাবে। ওয়ার্ড বা গ্রাম বেছে অনুমোদন দিন — সে শুধু সেটুকুই দেখবে।</p></div>
      <button class="btn primary" id="newUser">+ নতুন ইউজার তৈরি</button><button class="btn" id="reUsers">রিফ্রেশ</button></div>
-   ${list.length?list.map(u=>`<div class="urow"><div class="who"><b>${esc(u.name||'(নাম নেই)')}</b> <span class="st ${esc(u.status)}">${st[u.status]||esc(u.status)}</span>
-       <div class="s">আইডি: ${esc(u.login||showLogin(u.email))}${u.phone?' · মোবাইল: '+esc(bn(u.phone)):''}</div>${permSummary(u)}</div>
+   ${list.length?list.map(u=>`<div class="urow">${u.photo?`<img class="uphoto" src="${esc(u.photo)}" alt="" data-uapprove="${esc(u.uid)}">`:'<div class="uphoto none">ছবি নেই</div>'}<div class="who"><b>${esc(u.name||'(নাম নেই)')}</b> <span class="st ${esc(u.status)}">${st[u.status]||esc(u.status)}</span>
+       <div class="s">আইডি: ${esc(u.login||showLogin(u.email))}${u.phone?' · মোবাইল: '+esc(bn(u.phone)):''}</div>
+       ${u.father||u.village?`<div class="s">পিতা: ${esc(u.father||'—')} · গ্রাম: ${esc(u.village||'—')}${u.wardNo?' · ওয়ার্ড '+esc(bn(u.wardNo)):''}</div>`:''}${permSummary(u)}</div>
      <div class="acts">${u.status==='pending'?`<button class="btn primary" data-uapprove="${esc(u.uid)}">অনুমোদন দিন</button>`:`<button class="btn" data-uapprove="${esc(u.uid)}">এলাকা পরিবর্তন</button>`}
        ${u.status==='blocked'?`<button class="btn" data-ustat="approved" data-uid="${esc(u.uid)}">চালু করুন</button>`:`<button class="btn" data-ustat="blocked" data-uid="${esc(u.uid)}">বন্ধ করুন</button>`}
        <button class="btn danger" data-udel="${esc(u.uid)}">মুছুন</button></div></div>`).join(''):'<div class="empty-side">এখনো কোনো ইউজার নেই</div>'}`;
@@ -665,10 +694,17 @@ function readPicker(){
   const areas=[...new Set($$('#permPick [data-ak]').filter(i=>i.checked&&!W.has(i.dataset.parent)).map(i=>i.dataset.ak))];
   return {wards,areas};
 }
+function profileCard(u){
+  const f=PROFILE_FIELDS.filter(([k])=>u[k]);
+  return `<div class="pcard">${u.photo?`<img src="${esc(u.photo)}" alt="ইউজারের ছবি">`:'<div class="uphoto none big">ছবি দেওয়া হয়নি</div>'}
+    <dl class="detail">${f.map(([k,l])=>`<dt>${l}</dt><dd>${esc(k==='phone'||k==='wardNo'?bn(u[k]):u[k])}</dd>`).join('')}
+    ${u.photoAt?`<dt>ছবি তোলা</dt><dd>${esc(new Date(u.photoAt).toLocaleString('bn-BD'))}</dd>`:''}</dl></div>
+    ${u.photo?'':'<div class="msg err" style="margin-bottom:10px">এই ইউজার এখনো লাইভ ছবি দেয়নি।</div>'}`;
+}
 function approveModal(uid){
   const u=USERS.find(x=>x.uid===uid); if(!u) return;
   $('#modal').innerHTML=`<div class="m-h"><div style="flex:1"><h2>${esc(u.name||'ইউজার')}</h2><div style="color:var(--ink3);font-size:13px">আইডি: ${esc(u.login||showLogin(u.email))}${u.phone?' · '+esc(bn(u.phone)):''}</div></div><button class="btn icon" id="xBtn">✕</button></div>
-   <div class="m-b"><p style="margin:0 0 10px;color:var(--ink2);font-size:14px">যে ওয়ার্ড বা গ্রাম দেখার অনুমতি দিতে চান টিক দিন। পুরো ওয়ার্ডে টিক দিলে সেই ওয়ার্ডের সব গ্রাম (পরে নতুন আপলোড হলেও) দেখতে পারবে।</p>${permPicker(u)}<div id="apMsg" style="margin-top:10px"></div></div>
+   <div class="m-b">${profileCard(u)}<p style="margin:0 0 10px;color:var(--ink2);font-size:14px">যে ওয়ার্ড বা গ্রাম দেখার অনুমতি দিতে চান টিক দিন। পুরো ওয়ার্ডে টিক দিলে সেই ওয়ার্ডের সব গ্রাম (পরে নতুন আপলোড হলেও) দেখতে পারবে।</p>${permPicker(u)}<div id="apMsg" style="margin-top:10px"></div></div>
    <div class="m-f"><button class="btn" id="cancelAp">বাতিল</button><button class="btn primary" id="saveAp">${u.status==='approved'?'সংরক্ষণ':'অনুমোদন দিন'}</button></div>`;
   openModal(); bindPermPicker();
   $('#xBtn').onclick=$('#cancelAp').onclick=closeModal;
@@ -790,14 +826,13 @@ function renderAuth(err=''){
   showAuth(`${brand(login?'লগইন করে অনুসন্ধান করুন':'নতুন অ্যাকাউন্টের জন্য আবেদন')}
     <div class="seg"><button data-m="login" class="${login?'on':''}">লগইন</button><button data-m="reg" class="${!login?'on':''}">নিবন্ধন</button></div>
     <form class="form" id="authForm" autocomplete="on">
-      ${login?'':`<label>আপনার নাম<input id="aName" required autocomplete="name"></label><label>মোবাইল নম্বর<input id="aPhone" inputmode="tel" required autocomplete="tel" placeholder="01XXXXXXXXX"></label>`}
       <label>লগইন আইডি<input id="aId" required autocapitalize="off" autocomplete="username" placeholder="মোবাইল নম্বর / ইমেইল / আইডি">${login?'':'<span class="hint">ইংরেজি অক্ষর বা সংখ্যা — যেমন আপনার মোবাইল নম্বর</span>'}</label>
       <label>পাসওয়ার্ড<input id="aPass" type="password" required autocomplete="${login?'current-password':'new-password'}" placeholder="${login?'':'কমপক্ষে ৬ অক্ষর'}"></label>
       ${login?'':'<label>আবার পাসওয়ার্ড<input id="aPass2" type="password" required autocomplete="new-password"></label>'}
       ${err?`<div class="msg err">${esc(err)}</div>`:''}
-      <button class="btn primary" type="submit" id="aBtn">${login?'লগইন':'আবেদন জমা দিন'}</button>
+      <button class="btn primary" type="submit" id="aBtn">${login?'লগইন':'পরের ধাপ →'}</button>
       ${login?'<button type="button" class="btn ghost" id="forgotBtn" style="justify-content:center;border:0;color:var(--brand)">পাসওয়ার্ড ভুলে গেছেন?</button>':''}
-      ${login?'':'<div class="center-note" style="font-size:12.5px">আবেদন জমা দিলে অ্যাডমিন অনুমোদন দেওয়ার পর আপনার এলাকার তালিকা দেখতে পারবেন।</div>'}
+      ${login?'':'<div class="center-note" style="font-size:12.5px">পরের ধাপে আপনার পূর্ণ তথ্য ও ক্যামেরায় তোলা লাইভ ছবি দিতে হবে। অ্যাডমিন যাচাই করে অনুমোদন দিলে তালিকা দেখতে পারবেন।</div>'}
     </form>`);
   $$('.seg button').forEach(b=>b.onclick=()=>{authMode=b.dataset.m; renderAuth();});
   const fg=$('#forgotBtn'); if(fg) fg.onclick=async()=>{
@@ -811,16 +846,58 @@ function renderAuth(err=''){
     try{
       if(login){ await fb.signInWithEmailAndPassword(auth,email,pass); }
       else{
-        const name=$('#aName').value.trim(), phone=en($('#aPhone').value.trim());
         if(pass!==$('#aPass2').value) throw {message:'দুটি পাসওয়ার্ড মেলেনি।'};
         if(pass.length<6) throw {code:'auth/weak-password'};
-        pendingReg={name,phone,login:showLogin(email),email};
         await fb.createUserWithEmailAndPassword(auth,email,pass);
       }
-    }catch(er){ pendingReg=null; renderAuth(fbErr(er)); }
+    }catch(er){ renderAuth(fbErr(er)); }
   };
 }
-let pendingReg=null, unsubMe=null;
+let unsubMe=null;
+const PROFILE_FIELDS=[['name','নাম'],['father','পিতার নাম'],['mother','মাতার নাম'],['phone','মোবাইল'],['village','গ্রাম'],['wardNo','ওয়ার্ড নম্বর'],['union','ইউনিয়ন/পৌরসভা'],['address','পূর্ণ ঠিকানা'],['occupation','পেশা'],['nid','জাতীয় পরিচয়পত্র নম্বর']];
+const REQUIRED=['name','father','mother','phone','village','wardNo','address'];
+let camStream=null;
+function stopCam(){ if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; } }
+async function startCam(){
+  stopCam(); const v=$('#camVideo'), msg=$('#camMsg');
+  if(!navigator.mediaDevices?.getUserMedia){ msg.innerHTML='<div class="msg err">এই ব্রাউজারে ক্যামেরা চালু করা যাচ্ছে না। Chrome বা অন্য আধুনিক ব্রাউজারে খুলুন।</div>'; return; }
+  try{ camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:720},height:{ideal:720}},audio:false}); v.srcObject=camStream; await v.play(); msg.innerHTML=''; $('#camSnap').disabled=false; }
+  catch(e){ msg.innerHTML='<div class="msg err">ক্যামেরা চালু হয়নি। ব্রাউজারকে ক্যামেরার অনুমতি দিন (ঠিকানার পাশের 🔒 চিহ্নে চাপ দিয়ে Camera → Allow), তারপর আবার চেষ্টা করুন।</div><button type="button" class="btn" id="camRetry" style="margin-top:8px">আবার চেষ্টা</button>'; $('#camRetry').onclick=startCam; }
+}
+function profileScreen(d={}, err=''){
+  showAuth(`${brand('ধাপ ২: আপনার তথ্য ও লাইভ ছবি')}
+    <form class="form" id="profForm">
+      <div class="msg ok" style="font-size:13px;line-height:1.6">সব তথ্য সঠিক দিন। অ্যাডমিন আপনার তথ্য ও ছবি যাচাই করে অনুমোদন দেবেন।</div>
+      ${PROFILE_FIELDS.map(([k,l])=>`<label>${l}${REQUIRED.includes(k)?' *':' (ঐচ্ছিক)'}<input id="pf_${k}" value="${esc(d[k]||'')}" ${REQUIRED.includes(k)?'required':''} ${k==='phone'||k==='wardNo'||k==='nid'?'inputmode="numeric"':''} ${k==='address'?'placeholder="বাড়ি/মহল্লা, ডাকঘর, উপজেলা, জেলা"':''}></label>`).join('')}
+      <div><div style="font-size:13px;font-weight:700;color:var(--ink2);margin-bottom:6px">লাইভ ছবি * <span class="hint">(ক্যামেরা দিয়ে এখনই তুলতে হবে, গ্যালারি থেকে নেওয়া যাবে না)</span></div>
+        <div class="cam"><video id="camVideo" playsinline muted></video><img id="camShot" alt="" hidden><div class="cam-frame"></div></div>
+        <div id="camMsg"></div>
+        <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn primary" id="camSnap" style="flex:1;justify-content:center" disabled>📸 ছবি তুলুন</button><button type="button" class="btn" id="camRe" hidden style="flex:1;justify-content:center">↺ আবার তুলুন</button></div></div>
+      ${err?`<div class="msg err">${esc(err)}</div>`:''}
+      <button class="btn primary" type="submit" id="pfBtn">আবেদন জমা দিন</button>
+      <button type="button" class="btn ghost" id="pfOut" style="justify-content:center;border:0">লগআউট</button>
+    </form>`);
+  let photo='';
+  startCam();
+  $('#camSnap').onclick=()=>{ const v=$('#camVideo'); if(!v.videoWidth) return;
+    const S=480, c=document.createElement('canvas'); c.width=S; c.height=S; const sz=Math.min(v.videoWidth,v.videoHeight);
+    const g=c.getContext('2d'); g.translate(S,0); g.scale(-1,1); g.drawImage(v,(v.videoWidth-sz)/2,(v.videoHeight-sz)/2,sz,sz,0,0,S,S);
+    photo=c.toDataURL('image/jpeg',.72); $('#camMsg').innerHTML=''; $('#camShot').src=photo; $('#camShot').hidden=false; v.hidden=true; stopCam(); $('#camSnap').hidden=true; $('#camRe').hidden=false; };
+  $('#camRe').onclick=()=>{ photo=''; $('#camShot').hidden=true; $('#camVideo').hidden=false; $('#camSnap').hidden=false; $('#camSnap').disabled=true; $('#camRe').hidden=true; startCam(); };
+  $('#pfOut').onclick=async()=>{ stopCam(); await fb.signOut(auth); location.reload(); };
+  $('#profForm').onsubmit=async e=>{ e.preventDefault();
+    if(!photo){ $('#camMsg').innerHTML='<div class="msg err">লাইভ ছবি তোলা বাধ্যতামূলক। "ছবি তুলুন" চাপুন।</div>'; return; }
+    const data={}; for(const [k] of PROFILE_FIELDS){ let v=$('#pf_'+k).value.trim(); if(k==='phone'||k==='wardNo'||k==='nid') v=en(v); data[k]=v; }
+    for(const k of REQUIRED) if(!data[k]){ $('#pf_'+k).focus(); return; }
+    const btn=$('#pfBtn'); btn.disabled=true; btn.innerHTML='<span class="spin"></span>';
+    try{
+      const ref=fb.doc(db,'users',ME.uid); const ex=await fb.getDoc(ref);
+      if(ex.exists()) await fb.updateDoc(ref,{...data,photo,photoAt:Date.now()});
+      else await fb.setDoc(ref,{...data,photo,photoAt:Date.now(),login:ME.login,email:ME.email,status:'pending',wards:[],areas:[],createdAt:Date.now()});
+      location.reload();
+    }catch(er){ const keep={}; for(const [k] of PROFILE_FIELDS) keep[k]=$('#pf_'+k).value; profileScreen(keep,fbErr(er)); }
+  };
+}
 function waitScreen(kind){
   const txt = kind==='blocked'
     ? ['অ্যাকাউন্ট বন্ধ আছে','আপনার অ্যাকাউন্টটি অ্যাডমিন বন্ধ রেখেছেন। প্রয়োজনে অ্যাডমিনের সাথে যোগাযোগ করুন।']
@@ -839,6 +916,7 @@ async function enterApp(){
   $('#userName').textContent=ME.name||ME.login; $('#userName').title='পাসওয়ার্ড পরিবর্তন'; $('#userName').style.cursor='pointer';
   const r=$('#userRole'); r.textContent=ME.isAdmin?'অ্যাডমিন':'ইউজার'; r.className='role'+(ME.isAdmin?' admin':'');
   $('#adminBtn').hidden=!ME.isAdmin;
+  startProtection();
   renderSide(); render();
   await syncData();
   const ws=new Set(FILES.map(f=>f.wardKey)); if(!ME.isAdmin && FILES.length && ws.size===1){ const f=FILES[0]; S.scope={district:f.district,upazila:f.upazila,union:f.union,ward:f.ward}; }   // a user with a single ward starts on it
@@ -854,12 +932,8 @@ async function onUser(user){
   try{
     const a=await fb.getDoc(fb.doc(db,'admins',user.uid)); ME.isAdmin=a.exists(); if(ME.isAdmin) ME.name=a.data().name||'';
     const uref=fb.doc(db,'users',user.uid); let u=await fb.getDoc(uref);
-    if(!u.exists() && !ME.isAdmin){
-      const reg=pendingReg||{name:'',phone:'',login:ME.login,email:user.email}; pendingReg=null;
-      await fb.setDoc(uref,{...reg,status:'pending',wards:[],areas:[],createdAt:Date.now()});
-      u=await fb.getDoc(uref);
-    }
     const d=u.exists()?u.data():{};
+    if(!ME.isAdmin && (!u.exists() || (!d.photo && d.status!=='approved' && d.status!=='blocked'))) return profileScreen(d);   // লাইভ ছবি ও তথ্য বাধ্যতামূলক
     Object.assign(ME,{name:ME.name||d.name||'',status:ME.isAdmin?'approved':(d.status||'pending'),wards:d.wards||[],areas:d.areas||[]});
     await kvSet('me',{...ME});
   }catch(e){
@@ -870,6 +944,26 @@ async function onUser(user){
   if(ME.isAdmin || ME.status==='approved') return enterApp();
   waitScreen(ME.status==='blocked'?'blocked':'pending');
   try{ unsubMe=fb.onSnapshot(fb.doc(db,'users',user.uid),s=>{ const d=s.data(); if(d&&d.status==='approved'){ location.reload(); } }); }catch(e){}
+}
+
+/* ================= screenshot deterrent (users) ================= */
+function wmText(){ return `${ME.name||ME.login} · ${ME.login} · ${new Date().toLocaleString('bn-BD',{dateStyle:'short',timeStyle:'short'})}`; }
+function paintWatermark(){
+  let w=$('#wm'); if(!w){ w=document.createElement('div'); w.id='wm'; document.body.appendChild(w); }
+  const t=esc(wmText());
+  const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='380' height='200'><text x='10' y='110' transform='rotate(-24 190 100)' font-family='Noto Sans Bengali,sans-serif' font-size='15' fill='rgba(100,116,139,.17)'>${t}</text></svg>`;
+  w.style.backgroundImage=`url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+}
+function shield(on){ document.body.classList.toggle('shielded',on); }
+function startProtection(){
+  if(ME.isAdmin) return;
+  paintWatermark(); setInterval(paintWatermark,60000);
+  const hide=()=>shield(true), show=()=>setTimeout(()=>shield(false),250);
+  window.addEventListener('blur',hide); window.addEventListener('focus',show);
+  document.addEventListener('visibilitychange',()=>document.hidden?hide():show());
+  document.addEventListener('keydown',e=>{ if(e.key==='PrintScreen'||(e.metaKey&&e.shiftKey)||(e.ctrlKey&&e.key==='p')){ hide(); if(e.ctrlKey&&e.key==='p') e.preventDefault(); } });
+  document.addEventListener('keyup',e=>{ if(e.key==='PrintScreen'){ navigator.clipboard?.writeText('').catch(()=>{}); toast('স্ক্রিনশট নেওয়ার অনুমতি নেই','আপনার নাম ও সময় প্রতিটি পর্দায় ছাপা থাকে।','err'); setTimeout(()=>shield(false),1500); } });
+  document.addEventListener('copy',e=>e.preventDefault()); document.addEventListener('dragstart',e=>e.preventDefault());
 }
 
 /* ================= PWA ================= */

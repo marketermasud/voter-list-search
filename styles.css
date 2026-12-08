@@ -324,3 +324,21 @@ body.role-user .card,body.role-user .modal,body.role-user .fam-block{-webkit-use
 }
 @media (max-width:380px){ .hstats,header .logo>div:last-child{display:none} .scope-row{grid-template-columns:1fr} }
 @media (max-width:640px){ #adminBtnTxt{display:none} #adminBtn{padding:8px} }
+
+/* ===== v2.1: live photo, profile, screenshot deterrent ===== */
+.cam{position:relative;width:100%;max-width:300px;aspect-ratio:1;margin:0 auto;border-radius:18px;overflow:hidden;background:#0b1220;border:2px solid var(--line)}
+.cam video,.cam img{width:100%;height:100%;object-fit:cover;display:block}
+.cam video{transform:scaleX(-1)}
+.cam-frame{position:absolute;inset:14% 20%;border:2px dashed rgba(255,255,255,.55);border-radius:50% 50% 45% 45%;pointer-events:none}
+.cam img:not([hidden])+.cam-frame{display:none}
+.uphoto{width:64px;height:64px;border-radius:14px;object-fit:cover;flex:none;border:1px solid var(--line);cursor:pointer;background:var(--panel2)}
+.uphoto.none{display:grid;place-items:center;font-size:11px;color:var(--ink3);text-align:center;cursor:default}
+.uphoto.none.big{width:160px;height:160px}
+.pcard{display:grid;grid-template-columns:180px 1fr;gap:16px;align-items:start;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:14px}
+.pcard img{width:180px;height:180px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
+@media (max-width:640px){ .pcard{grid-template-columns:1fr} .pcard img{width:100%;height:auto;aspect-ratio:1} }
+#wm{position:fixed;inset:0;pointer-events:none;z-index:70;background-repeat:repeat}
+body.role-admin #wm{display:none}
+.shield-msg{display:none}
+body.role-user.shielded #appShell,body.role-user.shielded #ov{filter:blur(22px) brightness(.7)}
+body.role-user.shielded .shield-msg{display:block;position:fixed;inset:0;z-index:80;display:grid;place-items:center;text-align:center;font-size:18px;font-weight:700;color:var(--ink);background:rgba(244,246,250,.6)}
