@@ -418,29 +418,22 @@ function card(v,score,i){
   </div>`;
 }
 
-/* ================= ward / village pickers (search-before-select) ================= */
-function wardOptions(){
-  const m=new Map(); for(const f of FILES){ const sc={district:f.district,upazila:f.upazila,union:f.union,ward:f.ward}; const k=scopeKey(sc); if(!m.has(k)) m.set(k,{sc,f}); }
-  const unions=new Set(FILES.map(f=>f.union)).size;
-  return [...m.values()].sort((a,b)=>(a.f.union).localeCompare(b.f.union,'bn')||(+a.f.ward||0)-(+b.f.ward||0)).map(({sc,f})=>({key:scopeKey(sc),label:(unions>1?f.union+' · ':'')+'ওয়ার্ড '+bn(f.ward)}));
-}
-function villageOptions(){
-  const w=S.scope&&S.scope.ward!==undefined?subScope(S.scope,4):null;
-  const m=new Map();
-  for(const f of FILES){ const sc={district:f.district,upazila:f.upazila,union:f.union,ward:f.ward,areaCode:f.areaCode};
-    if(w && !(['district','upazila','union','ward'].every(k=>String(w[k])===String(sc[k])))) continue;
-    const k=scopeKey(sc); if(!m.has(k)) m.set(k,{sc,f}); }
-  return [...m.values()].sort((a,b)=>(+a.f.ward||0)-(+b.f.ward||0)||String(a.f.areaName).localeCompare(b.f.areaName,'bn')).map(({sc,f})=>({key:scopeKey(sc),label:f.areaName+' ('+bn(f.areaCode)+')'+(w?'':' · ওয়ার্ড '+bn(f.ward))}));
-}
+/* ================= জেলা › উপজেলা › ইউনিয়ন › ওয়ার্ড › গ্রাম (ধাপে ধাপে বাছাই) ================= */
+const LEVELS=[['district','জেলা','সব জেলা'],['upazila','উপজেলা','সব উপজেলা'],['union','ইউনিয়ন / পৌরসভা','সব ইউনিয়ন'],['ward','ওয়ার্ড','সব ওয়ার্ড'],['areaCode','গ্রাম / ভোটার এলাকা','সব গ্রাম']];
 function scopeRow(){
-  const wk=S.scope&&S.scope.ward!==undefined?scopeKey(subScope(S.scope,4)):'';
-  const ak=S.scope&&S.scope.areaCode!==undefined?scopeKey(S.scope):'';
-  const wo=wardOptions(), vo=villageOptions();
-  return `<div class="scope-row">
-    <label class="sel"><span>ওয়ার্ড নম্বর</span><select id="selWard"><option value="">সব ওয়ার্ড</option>${wo.map(o=>`<option value='${esc(o.key)}' ${o.key===wk?'selected':''}>${esc(o.label)}</option>`).join('')}</select></label>
-    <label class="sel"><span>গ্রাম / ভোটার এলাকা</span><select id="selVillage"><option value="">${wk?'এই ওয়ার্ডের সব গ্রাম':'সব গ্রাম'}</option>${vo.map(o=>`<option value='${esc(o.key)}' ${o.key===ak?'selected':''}>${esc(o.label)}</option>`).join('')}</select></label>
-    ${S.scope?`<button class="btn" id="scopeReset" title="এলাকা বাছাই মুছুন">✕ এলাকা মুছুন</button>`:''}
-  </div>`;
+  const sc=S.scope||{}; let pool=FILES, prevChosen=true; const cur={}; let html='';
+  for(const [k,label,all] of LEVELS){
+    const opts=new Map(); for(const f of pool){ const v=String(f[k]??''); if(!opts.has(v)) opts.set(v,f); }
+    let val=sc[k]!==undefined?String(sc[k]):'';
+    if(!val && prevChosen && opts.size===1) val=[...opts.keys()][0];          // একটাই থাকলে নিজে থেকে বাছাই
+    const list=[...opts.entries()].sort((a,b)=>k==='ward'?(+a[0]||0)-(+b[0]||0):String(k==='areaCode'?a[1].areaName:a[0]).localeCompare(String(k==='areaCode'?b[1].areaName:b[0]),'bn'));
+    const lab=(v,f)=>k==='ward'?'ওয়ার্ড '+bn(v):k==='areaCode'?f.areaName+' ('+bn(v)+')':v;
+    const hide=(k==='district'||k==='upazila'&&false)&&opts.size<=1&&!!val;
+    if(!hide) html+=`<label class="sel"><span>${label}</span><select data-lvl="${k}" data-prefix='${esc(JSON.stringify(cur))}' ${!prevChosen?'disabled':''}>
+        <option value="">${prevChosen?all:'আগে উপরেরটা বাছুন'}</option>${prevChosen?list.map(([v,f])=>`<option value="${esc(v)}" ${v===val?'selected':''}>${esc(lab(v,f))}</option>`).join(''):''}</select></label>`;
+    if(val&&prevChosen){ cur[k]=val; pool=pool.filter(f=>String(f[k]??'')===val); } else prevChosen=false;
+  }
+  return `<div class="scope-row">${html}${S.scope?`<button class="btn" id="scopeReset" title="এলাকা বাছাই মুছুন">✕ বাছাই বাতিল</button>`:''}</div>`;
 }
 
 /* ================= views ================= */
@@ -466,10 +459,10 @@ function searchBar(){
     <label class="f-in">পেশা <input id="fOcc" value="${esc(S.occ)}" placeholder="কৃষক…" class="sm" style="width:90px"></label>
     <label class="f-in">জন্মসাল <input id="fY1" value="${esc(S.yFrom)}" placeholder="থেকে" class="sm" inputmode="numeric"> – <input id="fY2" value="${esc(S.yTo)}" placeholder="পর্যন্ত" class="sm" inputmode="numeric"></label>
     <div class="toggle" id="gTog"><button data-g="" class="${!S.gender?'on':''}">পুরুষ + মহিলা</button><button data-g="পুরুষ" class="${S.gender==='পুরুষ'?'on':''}">পুরুষ</button><button data-g="মহিলা" class="${S.gender==='মহিলা'?'on':''}">মহিলা</button></div>
-    ${(S.q||hasFilters())?`<button class="btn ghost" id="clearAll" style="padding:5px 10px;font-size:13px">সব মুছুন</button>`:''}
+    <button class="btn ghost" id="clearAll" style="padding:5px 10px;font-size:13px" ${(S.q||hasFilters())?'':'hidden'}>সব মুছুন</button>
    </div></div>`;
 }
-function scopeLabel(sc){ if(sc.areaCode!==undefined){const f=FILES.find(f=>f.areaCode===sc.areaCode&&f.union===sc.union); return (f?.areaName||'')+' ('+bn(sc.areaCode)+')';}
+function scopeLabel(sc){ if(!sc) return ''; if(sc.areaCode!==undefined){const f=FILES.find(f=>f.areaCode===sc.areaCode&&f.union===sc.union); return (f?.areaName||'')+' ('+bn(sc.areaCode)+')';}
   if(sc.ward!==undefined) return sc.union+' · ওয়ার্ড '+bn(sc.ward); return sc.union||sc.upazila||sc.district; }
 
 function render(){
@@ -478,12 +471,16 @@ function render(){
   $('#adminBtn').classList.toggle('primary', S.view==='admin');
   if(S.view==='admin' && ME.isAdmin){ w.innerHTML=adminView(); bindAdmin(); return; }
   if(!FILES.length){ w.innerHTML=emptyView(); return; }
-  let body='';
-  if(S.q||hasFilters()) body=resultsView();
-  else if(S.scope) body=areaView();
-  else body=homeView();
-  w.innerHTML=searchBar()+body;
-  bindSearch();
+  w.innerHTML=searchBar()+'<div id="resBody"></div>';
+  bindSearch(); renderBody();
+}
+// শুধু ফলাফলের অংশ নতুন করে আঁকা হয় — সার্চের ঘর অক্ষত থাকে, তাই লেখার সময় অক্ষর কাটে না
+function renderBody(){
+  const b=$('#resBody'); if(!b){ render(); return; }
+  b.innerHTML = (S.q||hasFilters()) ? resultsView() : (S.scope ? areaView() : homeView());
+  const ca=$('#clearAll'); if(ca) ca.hidden=!(S.q||hasFilters());
+  $$('#resBody [data-count]').forEach(el=>{const to=+el.dataset.count; const t0=performance.now();
+    const step=t=>{const p=Math.min(1,(t-t0)/700); el.textContent=bn(Math.round(to*(1-Math.pow(1-p,3))).toLocaleString('en-IN')); if(p<1) requestAnimationFrame(step);}; requestAnimationFrame(step);});
 }
 function renderHeaderStats(){
   const areas=new Set(FILES.map(f=>f.areaCode+'|'+f.union)).size;
@@ -531,27 +528,13 @@ function areaView(){
 }
 function resultsView(){
   const res=runSearch();
-  if(!res.length) return `<div class="hero"><h2>কিছু পাওয়া যায়নি</h2><p>বানান একটু বদলে বা কম শব্দ দিয়ে চেষ্টা করুন। ওয়ার্ড/গ্রাম বাছাই করা থাকলে সেটা ঠিক আছে কিনা দেখুন।</p></div>`;
-  const exact=res.filter(r=>r[0]>=.92), near=res.filter(r=>r[0]<.92);
-  const start=(S.page-1)*PAGE;
-  const all=[...exact.map(r=>[...r,'e']),...near.map(r=>[...r,'n'])];
-  const pageItems=all.slice(start,start+PAGE);
-  const ex=pageItems.filter(r=>r[2]==='e'), nr=pageItems.filter(r=>r[2]==='n');
-  let h=`<div class="sec-h"><h3>ফলাফল</h3><span class="muted">মোট ${bn(res.length)} জন · সরাসরি মিল ${bn(exact.length)} · কাছাকাছি ${bn(near.length)}${S.scope?' · '+esc(scopeLabel(S.scope)):''}</span></div>`;
-  // family suggestions for the best matches (only when the result set is focused)
-  if(S.q && !/^\d+$/.test(en(S.q).trim()) && (exact.length||near.length) && S.page===1){
-    const top=(exact.length?exact:near).slice(0,4).map(r=>r[1]);
-    const sel=top[Math.min(S.famSel,top.length-1)];
-    const fam=famOf(sel);
-    h+=`<div class="fam-block" id="famBlock"><h4>সম্ভাব্য পরিবারের সদস্য</h4>
-      <div class="sub">পিতা ও মাতার নাম মিলিয়ে খোঁজা — পুরুষ ও মহিলা দুই তালিকা থেকেই। নিশ্চিত হতে মিলিয়ে দেখুন।</div>
-      ${top.length>1?`<div class="fam-pick">${top.map((v,i)=>`<button data-fam="${i}" class="${v===sel?'on':''}">${esc(v.name)} <small>(${bn(String(v.serial).padStart(3,'0'))})</small></button>`).join('')}</div>`:''}
-      <div style="font-size:13px;color:var(--ink2);margin-bottom:8px"><b>${esc(sel.name)}</b> — পিতা: ${esc(sel.father||sel.husband||'—')} · মাতা: ${esc(sel.mother)}</div>
-      ${famColumns(fam)}</div>`;
-  }
-  if(ex.length) h+=`<div class="sec-h"><span class="tag exact">সরাসরি মিল</span></div><div class="grid">${ex.map((r,i)=>card(r[1],r[0],i)).join('')}</div>`;
-  if(nr.length) h+=`<div class="sec-h"><span class="tag near">কাছাকাছি নাম (সাজেশন)</span><span class="muted">বানান ভিন্ন হতে পারে</span></div><div class="grid">${nr.map((r,i)=>card(r[1],r[0],i)).join('')}</div>`;
-  return h+pager(all.length);
+  if(!res.length) return `<div class="hero"><h2>কিছু পাওয়া যায়নি</h2><p>বানান একটু বদলে বা কম শব্দ দিয়ে চেষ্টা করুন। উপজেলা/ইউনিয়ন/গ্রাম বাছাই করা থাকলে সেটা ঠিক আছে কিনা দেখুন।</p></div>`;
+  const exact=res.filter(r=>r[0]>=.92), near=res.filter(r=>r[0]<.92).slice(0,3);   // কাছাকাছি নাম: সর্বোচ্চ ৩টি সাজেশন
+  const start=(S.page-1)*PAGE, pageEx=exact.slice(start,start+PAGE);
+  let h=`<div class="sec-h"><h3>ফলাফল</h3><span class="muted">${exact.length?`${bn(exact.length)} জন পাওয়া গেছে`:'হুবহু মিল নেই'}${S.scope?' · '+esc(scopeLabel(S.scope)):''}</span></div>`;
+  if(pageEx.length) h+=`<div class="grid">${pageEx.map((r,i)=>card(r[1],r[0],i)).join('')}</div>${pager(exact.length)}`;
+  if(near.length && (S.page===1||!exact.length)) h+=`<div class="sec-h"><span class="tag near">${exact.length?'কাছাকাছি নামের সাজেশন':'আপনি কি এদের খুঁজছেন?'}</span><span class="muted">বানান ভিন্ন হতে পারে</span></div><div class="grid">${near.map((r,i)=>card(r[1],r[0],i)).join('')}</div>`;
+  return h;
 }
 
 /* ================= detail modal ================= */
@@ -584,32 +567,30 @@ let deb;
 function bindSearch(){
   const q=$('#q');
   if(q){
-    q.oninput=()=>{S.q=q.value; S.page=1; S.famSel=0; clearTimeout(deb); deb=setTimeout(()=>{S.view='search'; rerenderResults();},220);};
-    $('#field').onchange=e=>{S.field=e.target.value; S.page=1; rerenderResults();};
+    q.oninput=()=>{S.q=q.value; S.page=1; clearTimeout(deb); deb=setTimeout(renderBody,300);};
+    q.addEventListener('compositionend',()=>{S.q=q.value; clearTimeout(deb); deb=setTimeout(renderBody,150);});
+    q.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); S.q=q.value; clearTimeout(deb); renderBody(); q.blur(); } };
+    $('#field').onchange=e=>{S.field=e.target.value; S.page=1; renderBody();};
     for(const [id,k] of [['#fFather','father'],['#fMother','mother'],['#fOcc','occ'],['#fY1','yFrom'],['#fY2','yTo']]){
-      const el=$(id); el.oninput=()=>{S[k]=el.value; S.page=1; clearTimeout(deb); deb=setTimeout(rerenderResults,250);};
+      const el=$(id); el.oninput=()=>{S[k]=el.value; S.page=1; clearTimeout(deb); deb=setTimeout(renderBody,300);};
     }
-    $('#selWard').onchange=e=>{ S.scope=e.target.value?JSON.parse(e.target.value):null; afterScope(); };
-    $('#selVillage').onchange=e=>{ S.scope=e.target.value?JSON.parse(e.target.value):(S.scope&&S.scope.ward!==undefined?subScope(S.scope,4):null); afterScope(); };
+    $$('.scope-row select').forEach(sel=>sel.onchange=()=>{
+      const sc={...JSON.parse(sel.dataset.prefix||'{}')}; if(sel.value) sc[sel.dataset.lvl]=sel.value;
+      S.scope=Object.keys(sc).length?sc:null; afterScope();
+    });
   }
-  $$('[data-count]').forEach(el=>{const to=+el.dataset.count; const t0=performance.now();
-    const step=t=>{const p=Math.min(1,(t-t0)/700); el.textContent=bn(Math.round(to*(1-Math.pow(1-p,3))).toLocaleString('en-IN')); if(p<1) requestAnimationFrame(step);}; requestAnimationFrame(step);});
 }
 function afterScope(){ S.page=1; S.famSel=0; openPath(S.scope); S.view=(S.q||hasFilters())?'search':(S.scope?'area':'home'); renderSide(); render(); }
-function rerenderResults(){
-  const a=document.activeElement, id=a&&a.id, pos=a&&a.selectionStart;
-  render();
-  if(id){const el=document.getElementById(id); if(el){el.focus(); try{el.setSelectionRange(pos,pos);}catch(e){}}}
-}
+function rerenderResults(){ renderBody(); }
 $('#wrap').addEventListener('click',async e=>{
   const c=e.target.closest('.card'); if(c){openDetail(c.dataset.id);return;}
   const fr=e.target.closest('.fam-row'); if(fr){openDetail(fr.dataset.id);return;}
   const fp=e.target.closest('[data-fam]'); if(fp){S.famSel=+fp.dataset.fam; const y=$('#main').scrollTop; render(); $('#main').scrollTop=y; return;}
-  if(e.target.closest('#moreF')){ S.showF=!S.showF; render(); return; }
-  const g=e.target.closest('#gTog button'); if(g){S.gender=g.dataset.g; S.page=1; render(); return;}
-  const pg=e.target.closest('[data-pg]'); if(pg&&!pg.disabled){S.page=+pg.dataset.pg; render(); $('#main').scrollTo({top:0,behavior:'smooth'}); return;}
+  if(e.target.closest('#moreF')){ S.showF=!S.showF; $('.filters')?.classList.toggle('show',S.showF||hasFilters()); e.target.closest('#moreF').textContent=S.showF?'ফিল্টার লুকান ▴':'পিতা / মাতা / জন্মসাল ফিল্টার ▾'; return; }
+  const g=e.target.closest('#gTog button'); if(g){S.gender=g.dataset.g; S.page=1; $$('#gTog button').forEach(b=>b.classList.toggle('on',b===g)); renderBody(); return;}
+  const pg=e.target.closest('[data-pg]'); if(pg&&!pg.disabled){S.page=+pg.dataset.pg; renderBody(); $('#main').scrollTo({top:0,behavior:'smooth'}); return;}
   if(e.target.closest('#scopeReset')){S.scope=null; afterScope(); return;}
-  if(e.target.closest('#clearAll')){Object.assign(S,{q:'',father:'',mother:'',occ:'',yFrom:'',yTo:'',gender:'',page:1}); S.view=S.scope?'area':'home'; render(); return;}
+  if(e.target.closest('#clearAll')){Object.assign(S,{q:'',father:'',mother:'',occ:'',yFrom:'',yTo:'',gender:'',page:1}); S.view=S.scope?'area':'home'; render(); $('#q')?.focus(); return;}
   const op=e.target.closest('[data-open]'); if(op){S.scope=JSON.parse(op.dataset.open); afterScope(); return;}
   const ga=e.target.closest('[data-go-admin]'); if(ga){S.view='admin'; S.atab=ga.dataset.goAdmin; render(); return;}
 });
@@ -634,8 +615,44 @@ function filesTab(){
      <div style="font-weight:700;margin-bottom:4px">পিডিএফ বা ZIP এখানে টেনে ছাড়ুন বা বেছে নিন</div><div class="hint" style="margin-bottom:10px">অনেকগুলো পিডিএফ একটা ZIP করে দিলে সব একসাথে উঠবে। একই এলাকার নতুন তালিকা দিলে পুরনোটা নিজে থেকেই বদলে যাবে।</div><button class="btn primary" id="pickPdf">পিডিএফ / ZIP বেছে নিন</button></div></div>
    <div class="panel"><h3>পুরনো অফলাইন অ্যাপ থেকে তথ্য আনুন</h3><p class="muted">পুরনো "Voter List Search.html" এ ☰ বাটন → "ব্যাকআপ ডাউনলোড" করে যে JSON ফাইল পাবেন, সেটা এখানে দিলে সব তালিকা একবারে সার্ভারে উঠে যাবে — আবার পিডিএফ দিতে হবে না।</p>
      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="bkImport">ব্যাকআপ (JSON) থেকে আপলোড</button><button class="btn" id="bkExport">সব তথ্যের ব্যাকআপ ডাউনলোড</button><button class="btn" id="reSync">সার্ভার থেকে আবার লোড</button></div></div>
-   <div class="sec-h"><h3>সার্ভারে থাকা তালিকা</h3><span class="muted">${bn(all.length)}টি · ${bn(tot.toLocaleString('en-IN'))} জন</span></div>
-   <div class="files">${all.length?all.map((f,i)=>fileRow(f,i,true)).join(''):'<div class="empty-side">কোনো তালিকা নেই</div>'}</div>`;
+   <div class="sec-h"><h3>সার্ভারে থাকা তালিকা</h3><span class="muted">${bn(all.length)}টি · ${bn(tot.toLocaleString('en-IN'))} জন</span><span style="flex:1"></span>${all.length?'<button class="btn danger" id="delAll">🗑 সব তথ্য মুছুন</button>':''}</div>
+   ${all.length?manageTree(all):'<div class="empty-side">কোনো তালিকা নেই</div>'}`;
+}
+function manageTree(all){
+  const t=new Map();
+  for(const m of all){ const d=m.district||'—', u=m.upazila||'—', n=m.union||'—';
+    if(!t.has(d)) t.set(d,new Map()); const U=t.get(d); if(!U.has(u)) U.set(u,new Map()); const N=U.get(u); if(!N.has(n)) N.set(n,[]); N.get(n).push(m); }
+  const cnt=a=>a.reduce((x,m)=>x+(m.count||0),0), grp=o=>esc(JSON.stringify(o));
+  const dbtn=(o,label)=>`<button class="btn danger sm-btn" data-delgrp='${grp(o)}' title="${label} মুছুন">🗑 মুছুন</button>`;
+  let h='<div class="mtree">';
+  for(const [d,U] of [...t].sort((a,b)=>a[0].localeCompare(b[0],'bn'))){
+    const dl=[...U.values()].flatMap(N=>[...N.values()].flat());
+    h+=`<div class="mt-d"><div class="mt-h lvl1"><div><b>${esc(d)}</b> <span class="muted">জেলা · ${bn(dl.length)}টি তালিকা · ${bn(cnt(dl))} জন</span></div>${dbtn({district:d},'জেলা')}</div>`;
+    for(const [u,N] of [...U].sort((a,b)=>a[0].localeCompare(b[0],'bn'))){
+      const ul=[...N.values()].flat();
+      h+=`<div class="mt-h lvl2"><div><b>${esc(u)}</b> <span class="muted">উপজেলা · ${bn(ul.length)}টি · ${bn(cnt(ul))} জন</span></div>${dbtn({district:d,upazila:u},'উপজেলা')}</div>`;
+      for(const [n,L] of [...N].sort((a,b)=>a[0].localeCompare(b[0],'bn'))){
+        L.sort((a,b)=>(+a.ward||0)-(+b.ward||0)||String(a.areaName).localeCompare(b.areaName,'bn'));
+        h+=`<details class="mt-u"><summary class="mt-h lvl3"><div><b>${esc(n)}</b> <span class="muted">ইউনিয়ন · ${bn(L.length)}টি · ${bn(cnt(L))} জন</span></div>${dbtn({district:d,upazila:u,union:n},'ইউনিয়ন')}</summary>
+          <div class="files" style="padding:8px 0 4px">${L.map((f,i)=>fileRow(f,i,true)).join('')}</div></details>`;
+      }
+    }
+    h+='</div>';
+  }
+  return h+'</div>';
+}
+async function deleteMany(ids,label){
+  const t=toast('মুছে ফেলা হচ্ছে',label,'busy'); let done=0;
+  try{
+    for(let i=0;i<ids.length;i+=40){
+      const part=ids.slice(i,i+40), b=fb.writeBatch(db), upd={updatedAt:Date.now()};
+      for(const id of part){ const m=CAT.areas[id]; if(!m) continue; for(let n=0;n<(m.chunks||0);n++) b.delete(fb.doc(db,'chunks',id+'_'+n)); upd['areas.'+id]=fb.deleteField(); }
+      b.update(fb.doc(db,'meta','catalog'),upd); await b.commit();
+      part.forEach(id=>delete CAT.areas[id]); done+=part.length; t.prog(done/ids.length);
+    }
+    t.done(`${bn(done)}টি তালিকা মুছে ফেলা হয়েছে`,'মুছে ফেলা হয়েছে');
+  }catch(e){ console.error(e); t.fail(fbErr(e)); }
+  await syncData(); if(S.scope&&!V.some(v=>inScope(v,S.scope))) S.scope=null; renderSide(); render();
 }
 function permSummary(u){
   const wl=(u.wards||[]).map(k=>{ const [,,un,w]=k.split('|'); return (un?un+' · ':'')+'ওয়ার্ড '+bn(w); });
@@ -761,6 +778,16 @@ $('#wrap').addEventListener('click',async e=>{
   if(del){ const f=CAT.areas[del.dataset.del]; if(!f) return;
     if(confirm(`"${f.areaName}" (${f.gender}) এর ${f.count} জন ভোটারের তথ্য সার্ভার থেকে মুছে ফেলবেন? এটা ফেরত আনা যাবে না।`)){
       try{ await deleteArea(f.id); toast('মুছে ফেলা হয়েছে',f.areaName,'ok'); await syncData(); if(S.scope&&!V.some(v=>inScope(v,S.scope))) S.scope=null; renderSide(); render(); }catch(err){ toast('মোছা যায়নি',fbErr(err),'err'); } }
+    return; }
+  const dg=e.target.closest('[data-delgrp]');
+  if(dg){ e.preventDefault(); e.stopPropagation(); const g=JSON.parse(dg.dataset.delgrp);
+    const ids=Object.values(CAT.areas).filter(m=>Object.entries(g).every(([k,v])=>String(m[k]||'—')===String(v))).map(m=>m.id);
+    const n=ids.reduce((x,id)=>x+(CAT.areas[id].count||0),0), name=g.union||g.upazila||g.district;
+    if(ids.length && confirm(`"${name}" এর ${ids.length}টি তালিকা (${n} জন ভোটার) সার্ভার থেকে মুছে ফেলবেন?\n\nএটা ফেরত আনা যাবে না।`)) deleteMany(ids,name);
+    return; }
+  if(e.target.closest('#delAll')){ const ids=Object.keys(CAT.areas);
+    const ans=prompt(`সাবধান! সার্ভারের সব ${ids.length}টি তালিকা মুছে যাবে, ফেরত আনা যাবে না।\n\nনিশ্চিত হলে নিচে লিখুন:  মুছুন`);
+    if(ans!==null && ans.trim()==='মুছুন') deleteMany(ids,'সব তালিকা'); else if(ans!==null) toast('মোছা হয়নি','নিশ্চিত করতে ঠিক "মুছুন" লিখতে হবে।','err');
     return; }
   const ap=e.target.closest('[data-uapprove]'); if(ap){ approveModal(ap.dataset.uapprove); return; }
   const us=e.target.closest('[data-ustat]'); if(us){ const u=USERS.find(x=>x.uid===us.dataset.uid); if(!u) return;

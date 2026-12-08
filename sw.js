@@ -1,6 +1,6 @@
 /* Service worker — অ্যাপটি ইনস্টল ও অফলাইনে খোলার জন্য।
    কোড পরিবর্তন করলে নিচের VERSION নম্বর এক বাড়িয়ে দিন, তাহলে সবার ফোনে নতুন কোড যাবে। */
-const VERSION = 'vl-v2-5';
+const VERSION = 'vl-v2-6';
 const SHELL = ['./','index.html','styles.css','app.js','fb.js','decoder.js','firebase-config.js','manifest.webmanifest',
   'icons/icon-192.png','icons/icon-512.png','icons/maskable-512.png','icons/apple-touch-icon.png'];
 const SDK = 'https://www.gstatic.com/firebasejs/';
