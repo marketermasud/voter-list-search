@@ -4,12 +4,12 @@
   সেখান থেকে নিচের ঘরগুলোতে আপনার মান বসান। (README.md দেখুন)
 */
 window.FIREBASE_CONFIG = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PROJECT_ID.firebaseapp.com",
-  projectId: "PROJECT_ID",
-  storageBucket: "PROJECT_ID.appspot.com",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000"
+  apiKey: "AIzaSyADej-_ClbXDCtMlfpTmQT8S9nGBibLEZo",
+  authDomain: "voter-list-search.firebaseapp.com",
+  projectId: "voter-list-search",
+  storageBucket: "voter-list-search.firebasestorage.app",
+  messagingSenderId: "437889912312",
+  appId: "1:437889912312:web:e7931cd1e6e848ec7cda0d"
 };
 
 /*
