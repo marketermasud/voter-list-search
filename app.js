@@ -491,7 +491,7 @@ function renderHeaderStats(){
 }
 function emptyView(){
   if(ME.isAdmin) return `<div class="hero"><h2>এখনো কোনো তালিকা নেই</h2><p>অ্যাডমিন প্যানেল থেকে নির্বাচন কমিশনের পিডিএফ আপলোড করুন, অথবা আগের অফলাইন অ্যাপের ব্যাকআপ (JSON) ফাইল দিন।</p><button class="btn primary" data-go-admin="files">অ্যাডমিন প্যানেল খুলুন</button></div>`;
-  return `<div class="hero"><h2>আপনার জন্য কোনো এলাকা খোলা নেই</h2><p>অ্যাডমিন আপনাকে যে ওয়ার্ড বা গ্রাম দেখার অনুমতি দেবেন, শুধু সেটুকুই এখানে দেখাবে। অনুমতি পেলে পেজটি রিফ্রেশ করুন।</p><button class="btn" onclick="location.reload()">রিফ্রেশ</button></div>`;
+  return `<div class="hero"><h2>আপনার জন্য কোনো এলাকা খোলা নেই</h2><p>আপনাকে যে ওয়ার্ড বা গ্রাম দেখার অনুমতি দেওয়া হবে, শুধু সেটুকুই এখানে দেখাবে। পরে পেজটি রিফ্রেশ করুন।</p><button class="btn" onclick="location.reload()">রিফ্রেশ</button></div>`;
 }
 function homeView(){
   const areas=new Set(FILES.map(f=>f.areaCode+'|'+f.union)).size, wards=new Set(FILES.map(f=>f.union+'|'+f.ward)).size;
@@ -832,12 +832,12 @@ function renderAuth(err=''){
       ${err?`<div class="msg err">${esc(err)}</div>`:''}
       <button class="btn primary" type="submit" id="aBtn">${login?'লগইন':'পরের ধাপ →'}</button>
       ${login?'<button type="button" class="btn ghost" id="forgotBtn" style="justify-content:center;border:0;color:var(--brand)">পাসওয়ার্ড ভুলে গেছেন?</button>':''}
-      ${login?'':'<div class="center-note" style="font-size:12.5px">পরের ধাপে আপনার পূর্ণ তথ্য ও ক্যামেরায় তোলা লাইভ ছবি দিতে হবে। অ্যাডমিন যাচাই করে অনুমোদন দিলে তালিকা দেখতে পারবেন।</div>'}
+      ${login?'':'<div class="center-note" style="font-size:12.5px">পরের ধাপে আপনার পূর্ণ তথ্য ও ক্যামেরায় তোলা লাইভ ছবি দিতে হবে। অনুমোদন হলে লগইন করে তালিকা দেখতে পারবেন।</div>'}
     </form>`);
   $$('.seg button').forEach(b=>b.onclick=()=>{authMode=b.dataset.m; renderAuth();});
   const fg=$('#forgotBtn'); if(fg) fg.onclick=async()=>{
     const raw=$('#aId').value.trim();
-    if(!raw.includes('@')){ renderAuth('পাসওয়ার্ড রিসেট শুধু আসল ইমেইল আইডির জন্য। লগইন আইডি ঘরে আপনার ইমেইল লিখে আবার চাপুন। মোবাইল নম্বর দিয়ে খোলা অ্যাকাউন্টের পাসওয়ার্ড অ্যাডমিন নতুন করে দেবেন।'); return; }
+    if(!raw.includes('@')){ renderAuth('পাসওয়ার্ড রিসেট শুধু আসল ইমেইল আইডির জন্য। লগইন আইডি ঘরে আপনার ইমেইল লিখে আবার চাপুন। মোবাইল নম্বর দিয়ে খোলা অ্যাকাউন্টের পাসওয়ার্ড বদলাতে কর্তৃপক্ষের সাথে যোগাযোগ করুন।'); return; }
     try{ await fb.sendPasswordResetEmail(auth,toLoginEmail(raw)); showAuth(`${brand('পাসওয়ার্ড রিসেট')}<div class="msg ok" style="line-height:1.7"><b>${esc(raw)}</b> ঠিকানায় একটা লিংক পাঠানো হয়েছে। Gmail খুলুন (Spam ফোল্ডারেও দেখুন), লিংকে চাপ দিয়ে নতুন পাসওয়ার্ড দিন, তারপর এখানে লগইন করুন।</div><button class="btn primary" style="margin-top:14px" onclick="location.reload()">লগইন পেজে ফিরুন</button>`); }
     catch(er){ renderAuth(fbErr(er)); }
   };
@@ -867,7 +867,7 @@ async function startCam(){
 function profileScreen(d={}, err=''){
   showAuth(`${brand('ধাপ ২: আপনার তথ্য ও লাইভ ছবি')}
     <form class="form" id="profForm">
-      <div class="msg ok" style="font-size:13px;line-height:1.6">সব তথ্য সঠিক দিন। অ্যাডমিন আপনার তথ্য ও ছবি যাচাই করে অনুমোদন দেবেন।</div>
+      <div class="msg ok" style="font-size:13px;line-height:1.6">সব তথ্য সঠিকভাবে দিন। তথ্য ও ছবি যাচাইয়ের পর আপনার অ্যাকাউন্ট অনুমোদন করা হবে।</div>
       ${PROFILE_FIELDS.map(([k,l])=>`<label>${l}${REQUIRED.includes(k)?' *':' (ঐচ্ছিক)'}<input id="pf_${k}" value="${esc(d[k]||'')}" ${REQUIRED.includes(k)?'required':''} ${k==='phone'||k==='wardNo'||k==='nid'?'inputmode="numeric"':''} ${k==='address'?'placeholder="বাড়ি/মহল্লা, ডাকঘর, উপজেলা, জেলা"':''}></label>`).join('')}
       <div><div style="font-size:13px;font-weight:700;color:var(--ink2);margin-bottom:6px">লাইভ ছবি * <span class="hint">(ক্যামেরা দিয়ে এখনই তুলতে হবে, গ্যালারি থেকে নেওয়া যাবে না)</span></div>
         <div class="cam"><video id="camVideo" playsinline muted></video><img id="camShot" alt="" hidden><div class="cam-frame"></div></div>
@@ -900,8 +900,8 @@ function profileScreen(d={}, err=''){
 }
 function waitScreen(kind){
   const txt = kind==='blocked'
-    ? ['অ্যাকাউন্ট বন্ধ আছে','আপনার অ্যাকাউন্টটি অ্যাডমিন বন্ধ রেখেছেন। প্রয়োজনে অ্যাডমিনের সাথে যোগাযোগ করুন।']
-    : ['অনুমোদনের অপেক্ষায়','আপনার আবেদন অ্যাডমিনের কাছে গেছে। অনুমোদন দিলে এই পেজ নিজে থেকেই খুলে যাবে।'];
+    ? ['অ্যাকাউন্ট বন্ধ আছে','আপনার অ্যাকাউন্টটি এখন বন্ধ রয়েছে।']
+    : ['অনুমোদনের অপেক্ষায় রয়েছে','আপনার আবেদন জমা হয়েছে এবং অনুমোদনের অপেক্ষায় রয়েছে। অনুমোদন হলে আপনি লগইন করতে পারবেন।'];
   showAuth(`${brand(esc(ME.login))}<div class="hero" style="padding:10px 0 4px"><div class="big" style="margin:0 auto 12px;width:58px;height:58px;border-radius:16px;background:${kind==='blocked'?'var(--dangerSoft)':'var(--accentSoft)'};display:grid;place-items:center;font-size:26px">${kind==='blocked'?'⛔':'⏳'}</div>
     <h2 style="font-size:20px">${txt[0]}</h2><p style="font-size:14px">${txt[1]}</p></div>
     <div style="display:flex;gap:8px"><button class="btn" style="flex:1;justify-content:center" onclick="location.reload()">রিফ্রেশ</button><button class="btn danger" style="flex:1;justify-content:center" id="wOut">লগআউট</button></div>`);
