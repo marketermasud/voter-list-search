@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ভোটার তালিকা অনুসন্ধান</title>
+<meta name="theme-color" content="#0f766e">
+<meta name="description" content="ভোটার তালিকা অনুসন্ধান — নাম, পিতা, মাতা দিয়ে খুঁজুন">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ভোটার তালিকা">
+<link rel="stylesheet" href="styles.css">
+<script>try{ if(localStorage.getItem('vl-theme')==='dark') document.documentElement.dataset.theme='dark'; }catch(e){}</script>
+</head>
+<body>
+<div class="loading" id="loading"><span class="spin"></span></div>
+
+<!-- ===== লগইন / নিবন্ধন ===== -->
+<div class="auth" id="authScreen" hidden>
+  <div class="auth-card" id="authCard"></div>
+</div>
+
+<!-- ===== মূল অ্যাপ ===== -->
+<div class="app" id="appShell" hidden>
+  <header>
+    <button class="btn icon ghost menu-btn" id="menuBtn" title="মেনু" aria-label="মেনু"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    <div class="logo"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></div>
+      <div><span id="appTitle">ভোটার তালিকা অনুসন্ধান</span><small id="appSub">নিরাপদ অনলাইন তালিকা</small></div></div>
+    <div class="hstats" id="hstats"></div>
+    <div class="hsp"></div>
+    <span class="net" id="netBadge" hidden>অফলাইন</span>
+    <button class="btn" id="adminBtn" hidden title="অ্যাডমিন প্যানেল"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg><span id="adminBtnTxt">অ্যাডমিন</span><span class="badge" id="pendBadge" hidden></span></button>
+    <button class="btn icon" id="themeBtn" title="ডার্ক / লাইট" aria-label="থিম"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <div class="user-chip" id="userChip"><b id="userName"></b><span class="role" id="userRole"></span>
+      <button class="btn icon ghost" id="logoutBtn" title="লগআউট" aria-label="লগআউট" style="width:30px;height:30px;padding:4px;border:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></svg></button></div>
+    <input type="file" id="fileIn" accept="application/pdf,.pdf" multiple hidden>
+    <input type="file" id="bkIn" accept=".json,application/json" hidden>
+  </header>
+  <aside id="side"></aside>
+  <div class="side-scrim" id="scrim"></div>
+  <main id="main"><div class="wrap" id="wrap"></div></main>
+</div>
+
+<div class="ov" id="ov"><div class="modal" id="modal"></div></div>
+<div class="toast-wrap" id="toasts"></div>
+<div class="install-bar" id="installBar" hidden><span id="installTxt">অ্যাপটি ফোনে ইনস্টল করুন</span><button class="btn primary" id="installBtn">ইনস্টল</button><button class="btn icon ghost" id="installX" aria-label="বন্ধ">✕</button></div>
+
+<script src="firebase-config.js"></script>
+<script src="decoder.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

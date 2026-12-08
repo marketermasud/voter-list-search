@@ -1,0 +1,52 @@
+rules_version = '2';
+// ভোটার তালিকা অনুসন্ধান — Firestore Security Rules
+// Firebase Console → Firestore Database → Rules ট্যাবে পুরোটা বসিয়ে Publish চাপুন।
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    // মেইন অ্যাডমিন: admins/{UID} নামে একটি ডকুমেন্ট থাকলেই সে অ্যাডমিন (Console থেকে হাতে তৈরি করবেন)
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function myDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function me() { return get(myDoc()).data; }
+    function approved() { return signedIn() && exists(myDoc()) && me().status == 'approved'; }
+
+    // অ্যাডমিন তালিকা — অ্যাপ থেকে কেউ লিখতে পারবে না
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // ইউজার প্রোফাইল ও অনুমতি
+    match /users/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      // নিজে নিবন্ধন: শুধু "pending" অবস্থায়, কোনো এলাকা ছাড়া
+      allow create: if isAdmin() || (signedIn() && request.auth.uid == uid
+                      && request.resource.data.status == 'pending'
+                      && request.resource.data.wards.size() == 0
+                      && request.resource.data.areas.size() == 0
+                      && request.resource.data.keys().hasOnly(['name','phone','login','email','status','wards','areas','createdAt']));
+      // ইউজার নিজে শুধু নাম/মোবাইল বদলাতে পারবে; অনুমোদন ও এলাকা শুধু অ্যাডমিন
+      allow update: if isAdmin() || (signedIn() && request.auth.uid == uid
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','phone']));
+      allow delete: if isAdmin();
+    }
+
+    // এলাকার তালিকা (শুধু নাম/কোড/সংখ্যা — ভোটারের তথ্য নয়)
+    match /meta/{docId} {
+      allow read: if isAdmin() || approved();
+      allow write: if isAdmin();
+    }
+
+    // ভোটারের তথ্য — ইউজার শুধু তার অনুমোদিত ওয়ার্ড বা গ্রামের অংশ পড়তে পারবে
+    match /chunks/{chunkId} {
+      allow read: if isAdmin() || (approved() && (resource.data.wardKey in me().wards || resource.data.areaKey in me().areas));
+      allow write: if isAdmin();
+    }
+
+    // অন্য সবকিছু বন্ধ
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
