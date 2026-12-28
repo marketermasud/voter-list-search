@@ -1,7 +1,7 @@
 /* Service worker — অ্যাপটি ইনস্টল ও অফলাইনে খোলার জন্য।
    কোড পরিবর্তন করলে নিচের VERSION নম্বর এক বাড়িয়ে দিন, তাহলে সবার ফোনে নতুন কোড যাবে। */
-const VERSION = 'vl-v2-6';
-const SHELL = ['./','index.html','styles.css','app.js','fb.js','decoder.js','firebase-config.js','manifest.webmanifest',
+const VERSION = 'vl-v2-7';
+const SHELL = ['./','index.html','styles.css','app.js','fb.js','decoder.js','phon.js','admin-slip.js','card.js','firebase-config.js','manifest.webmanifest',
   'icons/icon-192.png','icons/icon-512.png','icons/maskable-512.png','icons/apple-touch-icon.png'];
 const SDK = 'https://www.gstatic.com/firebasejs/';
 
@@ -21,6 +21,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin !== location.origin) return;            // Firestore / Auth calls are never cached
+  if (/^\/(api|p)\/|^\/slip/.test(url.pathname)) return;     // স্লিপ সাইট ও API ক্যাশ হয় না
   // pdf.js (admin only, large): cache first
   if (url.pathname.includes('/lib/')) {
     e.respondWith(caches.match(req).then(r => r || fetch(req).then(res => { const cp = res.clone(); caches.open(VERSION).then(c => c.put(req, cp)); return res; })));

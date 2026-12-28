@@ -1,5 +1,7 @@
 /* ভোটার তালিকা অনুসন্ধান — v2 (Firebase + অ্যাডমিন প্যানেল + PWA) */
 import * as fb from './fb.js';
+import { FEM_SUFFIX, core, ph, sim, sim2 } from './phon.js';
+import { slipTab, bindSlip, logTab, bindLog, loadSlip } from './admin-slip.js';
 
 const D = window.VLDecoder;
 const $ = s => document.querySelector(s);
@@ -53,44 +55,7 @@ const fbErr = e => { const c = e?.code||''; return ({
   'permission-denied':'অনুমতি নেই (Firestore rules ঠিক আছে কিনা দেখুন)।','unavailable':'সার্ভারে পৌঁছানো যাচ্ছে না (ইন্টারনেট দেখুন)।'
 }[c]) || (e?.message || 'কিছু একটা সমস্যা হয়েছে'); };
 
-/* ================= phonetic search (unchanged core) ================= */
-const TITLES=/(^|\s)(মোঃ|মোহাঃ|মোছাঃ|মোসাঃ|মোসাম্মৎ|মোছাম্মৎ|মোসাম্মাত|মোছাম্মাৎ|মোহাম্মদ|মোহাম্মাদ|মুহাম্মদ|মৃত|মরহুম|মরহুমা|হাজী|আলহাজ্ব|ডাঃ|মিসেস|শ্রী|শ্রীমতি|মো\.|মোছা\.)(?=\s|$)/g;
-const FEM_SUFFIX=/(খাতুন|খাতুল|বেগম|নেছা|নেসা|বিবি|খানম|বানু|ভানু)/g;
-function core(s){return (s||'').replace(TITLES,' ').replace(/\s+/g,' ').trim();}
-function ph(s){
-  s=core(s).normalize('NFC');
-  s=s.replace(/য়|য়/g,'\u0001').replace(/ড়|ঢ়|ড়|ঢ়/g,'র');
-  s=s.replace(/[ঁ়ঃ‌‍]/g,'').replace(/্য/g,'').replace(/র্/g,'র');
-  s=s.replace(/ক্ষ/g,'খ').replace(/জ্ঞ/g,'গ');
-  s=s.replace(/্/g,'');
-  const m={'ী':'ি','ূ':'ু','ঈ':'ই','ঊ':'উ','ণ':'ন','ড়':'র','ঢ়':'র','য':'জ','শ':'স','ষ':'স','ছ':'স','ৎ':'ত','ঘ':'গ','ঝ':'জ','ঢ':'ড','ধ':'দ','ভ':'ব','ফ':'প','ঠ':'ট','থ':'ত','খ':'ক','ঋ':'রি','ঐ':'ওই','ঔ':'ওউ'};
-  s=s.replace(/./g,c=>m[c]??c);
-  s=s.replace(/\u0001/g,'য').replace(/(.)\1+/g,'$1');
-  return s.replace(/[^ঀ-৿0-9\s]/g,'').replace(/\s+/g,' ').trim();
-}
-function lev(a,b,max){ if(a===b) return 0; const la=a.length, lb=b.length; if(Math.abs(la-lb)>max) return max+1;
-  let prev=new Array(lb+1); for(let j=0;j<=lb;j++) prev[j]=j;
-  for(let i=1;i<=la;i++){ const cur=[i]; let best=i; const ca=a.charCodeAt(i-1);
-    for(let j=1;j<=lb;j++){ const v=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(ca===b.charCodeAt(j-1)?0:1)); cur.push(v); if(v<best) best=v; }
-    if(best>max) return max+1; prev=cur; }
-  return prev[lb]; }
-function sim(qp,tp){
-  if(!qp||!tp) return 0;
-  if(tp===qp) return 1;
-  if(tp.includes(qp)) return .93;
-  const qt=qp.split(' '), tt=tp.split(' ');
-  let sum=0;
-  for(const q of qt){ let best=0;
-    for(const t of tt){ if(t===q){best=1;break;}
-      if(t.startsWith(q)&&q.length>=2){best=Math.max(best,.9);continue;}
-      const mx=q.length<=3?1:(q.length<=6?2:3); const d=lev(q,t,mx);
-      if(d<=mx) best=Math.max(best,1-d/Math.max(q.length,t.length)*1.1);
-    }
-    sum+=best; }
-  return Math.max(0,sum/qt.length);
-}
-// symmetric version for comparing two stored names (both directions must agree)
-const sim2 = (a,b) => Math.min(sim(a,b), sim(b,a));
+/* ================= phonetic search: phon.js (স্লিপ সাইটের সার্ভারও একই নিয়ম ব্যবহার করে) ================= */
 function prep(v){
   v._n=ph(v.name); v._fo=ph(v.father); v._h=ph(v.husband); v._f=v._fo||v._h; v._m=ph(v.mother);
   v._mc=ph((v.mother||'').replace(FEM_SUFFIX,' '))||v._m; v._nc=ph((v.name||'').replace(FEM_SUFFIX,' '))||v._n;
@@ -559,7 +524,7 @@ function openDetail(id){
     navigator.clipboard?.writeText(t).then(()=>toast('কপি হয়েছে',v.name,'ok'),()=>toast('কপি করা যায়নি','','err'));};
 }
 function openModal(){ $('#ov').classList.add('show'); $('#modal').scrollTop=0; }
-function closeModal(){ $('#ov').classList.remove('show'); }
+function closeModal(){ $('#modal').oninput=null; $('#ov').classList.remove('show'); }
 $('#ov').addEventListener('click',e=>{ if(e.target.id==='ov') closeModal(); const r=e.target.closest('.fam-row'); if(r) openDetail(r.dataset.id); });
 
 /* ================= search events ================= */
@@ -601,10 +566,14 @@ async function loadUsers(){
   catch(e){ console.error(e); toast('ইউজার তালিকা আনা যায়নি',fbErr(e),'err'); }
   const p=USERS.filter(u=>u.status==='pending').length; const b=$('#pendBadge'); b.hidden=!p; b.textContent=bn(p);
 }
+// admin-slip.js এর জন্য দরকারি জিনিস
+const SX={ toast, esc, hashId, openModal, closeModal, render:()=>{ if(S.view==='admin') render(); }, token:()=>auth.currentUser.getIdToken(), get V(){return V}, get CAT(){return CAT} };
 function adminView(){
   const pend=USERS.filter(u=>u.status==='pending').length;
-  const tabs=`<div class="tabs" id="aTabs"><button data-t="files" class="${S.atab==='files'?'on':''}">📁 তালিকা ও আপলোড</button><button data-t="users" class="${S.atab==='users'?'on':''}">👥 ইউজার ও অনুমোদন ${pend?`<span class="badge">${bn(pend)}</span>`:''}</button><button data-t="back">← অনুসন্ধানে ফিরুন</button></div>`;
+  const tabs=`<div class="tabs" id="aTabs"><button data-t="files" class="${S.atab==='files'?'on':''}">📁 তালিকা ও আপলোড</button><button data-t="users" class="${S.atab==='users'?'on':''}">👥 ইউজার ও অনুমোদন ${pend?`<span class="badge">${bn(pend)}</span>`:''}</button><button data-t="slip" class="${S.atab==='slip'?'on':''}">🗳️ প্রার্থী ও স্লিপ</button><button data-t="logs" class="${S.atab==='logs'?'on':''}">📊 সার্চ লগ</button><button data-t="back">← অনুসন্ধানে ফিরুন</button></div>`;
   if(S.atab==='users') return tabs+usersTab();
+  if(S.atab==='slip') return tabs+slipTab(SX);
+  if(S.atab==='logs') return tabs+logTab(SX);
   return tabs+filesTab();
 }
 function filesTab(){
@@ -762,7 +731,8 @@ function newUserModal(){
   };
 }
 function bindAdmin(){
-  $('#aTabs').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.t==='back'){ S.view=S.scope?'area':'home'; render(); renderSide(); return; } S.atab=b.dataset.t; render(); if(S.atab==='users') loadUsers().then(()=>S.view==='admin'&&S.atab==='users'&&render()); };
+  $('#aTabs').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.t==='back'){ S.view=S.scope?'area':'home'; render(); renderSide(); return; } S.atab=b.dataset.t; render(); if(S.atab==='users') loadUsers().then(()=>S.view==='admin'&&S.atab==='users'&&render()); if(S.atab==='slip'||S.atab==='logs') loadSlip(SX).then(SX.render); };
+  if(S.atab==='slip') bindSlip(SX); if(S.atab==='logs') bindLog(SX);
   const drop=$('#drop'); if(drop){ ['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over');})); ['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over');})); }
   const on=(id,fn)=>{const el=$(id); if(el) el.onclick=fn;};
   on('#pickPdf',()=>$('#fileIn').click());

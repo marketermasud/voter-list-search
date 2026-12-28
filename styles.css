@@ -379,3 +379,14 @@ summary.mt-h>div::before{content:"▸ ";color:var(--ink3)}
 details[open]>summary.mt-h>div::before{content:"▾ "}
 .sm-btn{padding:5px 10px;font-size:13px}
 @media (max-width:640px){ .mt-h.lvl2{margin-left:4px} .mt-u{margin-left:8px} .mt-h>div{min-width:0} }
+
+/* ================= স্লিপ সিস্টেম (অ্যাডমিন) ================= */
+.sl-ed{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:20px;align-items:start}
+.sl-cv{width:100%;border-radius:12px;box-shadow:var(--shadow2);position:sticky;top:0}
+.sl-sw{width:40px;height:40px;border-radius:50%;border:3px solid var(--panel);outline:2px solid var(--line)}
+.sl-sw.on{outline:3px solid var(--ink)}
+.sl-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin:16px 0}
+.sl-b{margin-top:10px;font-weight:600}.sl-b>div{display:flex;justify-content:space-between;gap:10px}
+.sl-b i{display:block;height:12px;border-radius:6px;background:var(--line);margin-top:3px;overflow:hidden}.sl-b s{display:block;height:100%;border-radius:6px}
+.sl-t{width:100%;min-width:720px;border-collapse:collapse;font-size:14px}.sl-t th,.sl-t td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}.sl-t th{background:var(--panel2);color:var(--ink2)}.sl-t small{color:var(--ink2)}
+@media (max-width:760px){.sl-ed{grid-template-columns:minmax(0,1fr)}.sl-cv{position:static;max-width:270px;margin:0 auto}}
